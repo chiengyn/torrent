@@ -339,6 +339,12 @@ func (r *reader) readAt(ctx context.Context, b []byte, pos int64) (n int, err er
 	r.slogger().Error("read failed after completion resync", "err", err)
 
 	if r.t.hasStorageCap() {
+		// Don't retry conditions that fail reads instantly and that retrying can never fix: a
+		// closed torrent, a cancelled context, or disallowed data downloads. Recursing on those
+		// spins at CPU speed and overflows the stack within a second, killing the process.
+		if r.t.closed.IsSet() || ctx.Err() != nil || r.t.dataDownloadDisallowed.IsSet() {
+			return
+		}
 		// Ensure params weren't modified (Go sux). Recurse to detect infinite loops. TODO: I expect
 		// only some errors should pass through here, this might cause us to get stuck if we retry
 		// for any error.
